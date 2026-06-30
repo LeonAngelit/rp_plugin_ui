@@ -1,0 +1,169 @@
+plugins {
+    id "io.spring.dependency-management" version "1.1.7"
+    id 'java'
+    id 'jacoco'
+    // Replace the johnrengelman line with this actively maintained fork:
+    id 'io.github.goooler.shadow' version '8.1.8' 
+    id "com.github.node-gradle.node" version "7.1.0"
+}
+
+
+node {
+    version = '20.11.0'
+    npmVersion = '10.2.4'
+    download = true
+    workDir = layout.buildDirectory.dir('ui').get().asFile
+    npmWorkDir = file("${project.rootDir}/ui")
+    nodeProjectDir = file("${project.rootDir}/ui")
+
+}
+
+npm_run_build {
+    inputs.files fileTree("ui/src")
+    inputs.file 'ui/package.json'
+    inputs.file 'ui/package-lock.json'
+    outputs.dir 'ui/build'
+}
+
+apply from: 'project-properties.gradle'
+
+repositories {
+    mavenCentral()
+
+    if (!releaseMode) {
+        maven {
+            url = 'https://jitpack.io'
+        }
+    }
+}
+
+dependencyManagement {
+    imports {
+        mavenBom("org.springframework.boot:spring-boot-dependencies:3.4.4")
+        mavenBom("com.epam.reportportal:commons-bom:5.13.2")
+    }
+}
+
+dependencies {
+    if (releaseMode) {
+        compileOnly 'com.epam.reportportal:plugin-api'
+        annotationProcessor 'com.epam.reportportal:plugin-api'
+    } else {
+        compileOnly 'com.epam.reportportal:plugin-api:5.12.0'
+        annotationProcessor 'com.epam.reportportal:plugin-api:5.12.0'
+    }
+
+    compileOnly 'com.epam.reportportal:commons-dao'
+    implementation 'jakarta.annotation:jakarta.annotation-api:3.0.0'
+    implementation 'com.azure:azure-ai-inference:1.0.0-beta.1'
+    implementation 'com.azure:azure-core:1.45.1'
+    implementation 'com.azure:azure-core-http-netty:1.15.2'
+    implementation platform('com.azure:azure-sdk-bom:1.2.30')
+    implementation 'com.azure:azure-identity'
+
+    // 💡 ADD THIS LINE to satisfy the compiler's ReportPortal DB metadata checks:
+    compileOnly 'org.hibernate.orm:hibernate-core:6.4.4.Final'
+}
+
+test {
+    useJUnitPlatform()
+    maxParallelForks = 1
+    testLogging {
+        events = ['failed']
+        exceptionFormat = 'short'
+    }
+    reports {
+        junitXml.required.set(true)
+    }
+}
+
+build.dependsOn jacocoTestReport
+
+artifacts {
+    archives shadowJar
+}
+
+sourceSets {
+    main {
+      
+    }
+}
+
+jar {
+    from("src/main/resources") {
+        into("/resources")
+    }
+    from("ui/build") {
+        into("/resources")
+    }
+    manifest {
+        attributes(
+                "Class-Path": configurations.runtimeClasspath.collect { it.getName() }.join(' '),
+                "Plugin-Class": "${pluginClass}",
+                "Plugin-Id": "${pluginId}",
+                "Plugin-Name": "${pluginName}",
+                "Plugin-Version": "${project.version}",
+                "Plugin-Provider": "${provider}",
+                "Plugin-License": "${license}",
+                "Plugin-Description": "${project.description}",
+                "Plugin-Documentation": "${documentation}",
+                "Plugin-Metadata-isIntegrationsAllowed": "${isIntegrationsAllowed}",
+        )
+    }
+}
+
+shadowJar {
+    // 1. MUST HAVE: Merges Azure's internal HTTP client configurations
+    mergeServiceFiles() 
+
+    // 2. THE FIX: Relocate the Azure namespace to avoid conflicts with ReportPortal core
+   // relocate 'com.azure', 'llmplugin.shadow.com.azure'
+    
+    // ... keep all your existing config below ...
+    from("src/main/resources") {
+        into("/resources")
+    }
+    from("ui/build") {
+        into("/resources")
+    }
+    configurations = [project.configurations.runtimeClasspath]
+    zip64 = true
+
+    // Exclude embedded Postgres binaries (test infrastructure, ~76MB total)
+    exclude 'postgres-*.txz'
+    exclude 'fonts/**'
+    exclude '**/*.ttf'
+
+    dependencies {
+        exclude(dependency('io.zonky.test:embedded-postgres'))
+        exclude(dependency('io.zonky.test:embedded-database-spring-test'))
+        exclude(dependency('org.junit.jupiter:junit-jupiter'))
+        exclude(dependency('org.mockito:mockito-core'))
+        exclude(dependency('org.assertj:assertj-core'))
+        exclude(dependency('org.hamcrest:hamcrest'))
+        exclude(dependency('org.hamcrest:hamcrest-core'))
+        exclude(dependency('org.skyscreamer:jsonassert'))
+    }
+}
+
+tasks.register('plugin', Jar) { task ->
+    getArchiveBaseName().set("plugin-${pluginId}")
+    into('classes') {
+        with jar
+    }
+    into('lib') {
+        from configurations.runtimeClasspath
+    }
+    getArchiveExtension().set('zip')
+}
+
+tasks.register('assemblePlugin', Copy) {
+    from plugin
+    into pluginsDir
+}
+
+tasks.register('assemblePlugins', Copy) {
+    dependsOn subprojects*.tasks*.assemblePlugin
+}
+
+compileJava.dependsOn npm_run_build

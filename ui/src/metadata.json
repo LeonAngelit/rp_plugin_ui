@@ -1,0 +1,29 @@
+{
+  "scope": "llmanalysis",
+  "extensions": [
+    {
+      "name": "myLaunchPluginComponent",
+      "title": "Example launch",
+      "type": "uiExtension:launchItemComponent",
+      "moduleName": "./myLaunchPluginComponent"
+    },
+    {
+      "name": "myLaunchPluginModal",
+      "title": "Example modal",
+      "type": "uiExtension:launchItemComponent",
+      "moduleName": "./myLaunchPluginModal"
+    },
+    {
+      "name": "llmanalysisSettings",
+      "title": "LLM Analysis Configuration",
+      "type": "uiExtension:integrationFormFields",
+      "moduleName": "./myIntegrationFormFields"
+    },
+    {
+      "name": "llmanalysisSettingsIntegration",
+      "title": "LLM Analysis Configuration",
+      "type": "uiExtension:integrationSettings",
+      "moduleName": "./myIntegrationSettingsForm"
+    }
+  ]
+}

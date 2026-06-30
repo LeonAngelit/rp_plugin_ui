@@ -1,0 +1,78 @@
+package com.epam.reportportal.extension.llmanalysis;
+
+import com.epam.reportportal.extension.event.PluginEvent;
+import com.epam.reportportal.extension.llmanalysis.event.plugin.PluginEventHandlerFactory;
+import com.epam.reportportal.extension.llmanalysis.event.plugin.PluginEventListener;
+import com.epam.reportportal.extension.llmanalysis.utils.MemoizingSupplier;
+import com.epam.ta.reportportal.dao.IntegrationRepository;
+import com.epam.ta.reportportal.dao.IntegrationTypeRepository;
+import java.util.function.Supplier;
+import jakarta.annotation.PostConstruct;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.event.ApplicationEventMulticaster;
+import org.springframework.context.support.AbstractApplicationContext;
+
+/**
+ * Extension variant with event listener support for automatic integration creation.
+ *
+ * Extends {@link LLMAnalysisExtension} to inherit the ReportPortalExtensionPoint
+ * implementation. Only activate this class (uncomment @Extension and @Service) if
+ * event handling is needed. By default, {@link LLMAnalysisExtension} is the active
+ * extension to avoid conflicts.
+ *
+ * @author Andrei Piankouski
+ */
+// To activate: uncomment @Extension and @Service, and deactivate the same annotations
+// on LLMAnalysisExtension (since the two are mutually exclusive alternatives).
+// @Extension
+// @Service
+public class LLMAnalysisExtensionWithListener extends LLMAnalysisExtension implements DisposableBean {
+  private static final String PLUGIN_ID = "llmanalysis";
+
+  @Autowired
+  private ApplicationContext applicationContext;
+
+  private final Supplier<ApplicationListener<PluginEvent>> pluginLoadedListener;
+
+  @Autowired
+  private IntegrationTypeRepository integrationTypeRepository;
+
+  @Autowired
+  private IntegrationRepository integrationRepository;
+
+  public LLMAnalysisExtensionWithListener() {
+    pluginLoadedListener = new MemoizingSupplier<>(() -> new PluginEventListener(
+        PLUGIN_ID,
+        new PluginEventHandlerFactory(integrationTypeRepository, integrationRepository)
+    ));
+  }
+
+  @PostConstruct
+  public void createIntegration() {
+    initListeners();
+  }
+
+  private void initListeners() {
+    ApplicationEventMulticaster applicationEventMulticaster = applicationContext.getBean(
+        AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME,
+        ApplicationEventMulticaster.class
+    );
+    applicationEventMulticaster.addApplicationListener(pluginLoadedListener.get());
+  }
+
+  @Override
+  public void destroy() {
+    removeListeners();
+  }
+
+  private void removeListeners() {
+    ApplicationEventMulticaster applicationEventMulticaster = applicationContext.getBean(
+        AbstractApplicationContext.APPLICATION_EVENT_MULTICASTER_BEAN_NAME,
+        ApplicationEventMulticaster.class
+    );
+    applicationEventMulticaster.removeApplicationListener(pluginLoadedListener.get());
+  }
+}
